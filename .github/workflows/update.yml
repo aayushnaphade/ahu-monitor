@@ -1,0 +1,64 @@
+name: Update dashboard
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write   # keep the history file in the "data" release
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data
+          # Any error here stops the run, so history is never replaced by an empty file.
+          if ! tags=$(gh release list --json tagName --jq '.[].tagName'); then exit 1; fi
+          if ! grep -qx data <<<"$tags"; then
+            gh release create data --title "Reading history" --notes "SQLite file updated by the dashboard workflow."
+          elif [ "$(gh release view data --json assets --jq '.assets | length')" != "0" ]; then
+            gh release download data --pattern ahu.sqlite --dir data
+          fi
+
+      - name: Collect one reading
+        env:
+          MQTT_SETTINGS: ${{ secrets.MQTT_SETTINGS }}
+        run: |
+          if [ -z "$MQTT_SETTINGS" ]; then unset MQTT_SETTINGS; fi
+          python3 collect.py
+
+      - name: Save history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload data data/ahu.sqlite --clobber
+
+      - name: Build site
+        run: |
+          mkdir _site
+          cp index.html data/ahu.sqlite _site/
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

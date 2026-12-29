@@ -1,0 +1,28 @@
+name: Change setpoint
+
+# Only people with write access to this repository can run this.
+on:
+  workflow_dispatch:
+    inputs:
+      setpoint:
+        description: Return air setpoint (C)
+        required: true
+        type: choice
+        default: "25"
+        options: ["22", "22.5", "23", "23.5", "24", "24.5", "25", "25.5", "26", "26.5", "27"]
+
+permissions:
+  contents: read
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send the setpoint
+        env:
+          MQTT_SETTINGS: ${{ secrets.MQTT_SETTINGS }}
+          AHU_CMD_KEY: ${{ secrets.AHU_CMD_KEY }}
+          SETPOINT: ${{ inputs.setpoint }}
+        run: python3 set_setpoint.py
